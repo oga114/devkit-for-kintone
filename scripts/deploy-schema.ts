@@ -178,6 +178,14 @@ function loadSchema(appName: string, env: string): AppSchema | null {
 }
 
 /**
+ * ビューの id はアプリごとに振られるので、比較と更新のときは外す
+ */
+function withoutViewId(view: Record<string, any>): Record<string, any> {
+  const { id: _, ...rest } = view;
+  return rest;
+}
+
+/**
  * デプロイ計画を作成
  */
 function createDeployPlan(sourceSchema: AppSchema, targetSchema: AppSchema): DeployPlan {
@@ -216,7 +224,7 @@ function createDeployPlan(sourceSchema: AppSchema, targetSchema: AppSchema): Dep
   const viewsToDelete = [...targetViews].filter(v => !sourceViews.has(v));
   const viewsToUpdate = [...sourceViews]
     .filter(v => targetViews.has(v))
-    .filter(v => JSON.stringify(sourceSchema.views[v]) !== JSON.stringify(targetSchema.views[v]));
+    .filter(v => JSON.stringify(withoutViewId(sourceSchema.views[v])) !== JSON.stringify(withoutViewId(targetSchema.views[v])));
 
   // レイアウトの差分
   const layoutChanged = JSON.stringify(sourceSchema.layout) !== JSON.stringify(targetSchema.layout);
@@ -366,7 +374,7 @@ async function deploySchema(
 
     // 追加・更新するビューを上書き
     for (const key of [...plan.viewsToAdd, ...plan.viewsToUpdate]) {
-      views[key] = sourceSchema.views[key];
+      views[key] = withoutViewId(sourceSchema.views[key]);
     }
 
     await client.app.updateViews({ app: appId, views });
@@ -387,7 +395,24 @@ async function deploySchema(
   // 6. アプリをデプロイ
   console.log(`   🚀 変更をデプロイ中...`);
   await client.app.deployApp({ apps: [{ app: appId }] });
-  console.log(`      ✅ デプロイが開始されました`);
+  await waitForDeploy(client, appId);
+  console.log(`      ✅ デプロイが終わりました`);
+}
+
+/**
+ * アプリの反映が終わるまで待つ（deployApp は反映を始めるだけで、終わる前に返る）
+ */
+async function waitForDeploy(client: KintoneRestAPIClient, appId: string): Promise<void> {
+  for (let i = 0; i < 120; i++) {
+    const { apps } = await client.app.getDeployStatus({ apps: [appId] });
+    const status = apps[0]?.status;
+    if (status === 'SUCCESS') return;
+    if (status === 'FAIL' || status === 'CANCEL') {
+      throw new Error(`アプリ ${appId} の反映が ${status} で終わりました`);
+    }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  throw new Error(`アプリ ${appId} の反映が120秒で終わりませんでした`);
 }
 
 /**

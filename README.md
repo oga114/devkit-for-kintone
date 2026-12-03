@@ -84,7 +84,7 @@ kintone-customize-vite/
 │   └── my-app/
 │       ├── my-app.js
 │       └── my-app.css
-├── .kintone/                    # 同期された既存ファイル
+├── .kintone/                    # 同期された既存ファイルとスキーマ（Git で管理）
 │   └── my-app/
 │       ├── manifest.json
 │       └── existing.js
@@ -218,7 +218,9 @@ KINTONE_ENV=prod npm run schema
 npm run schema -- my-app
 ```
 
-取得したスキーマは`.kintone/<appName>/schema.<env>.json`に保存されます。
+取得したスキーマは`.kintone/<appName>/schema.<env>.json`に保存されます。このファイルは Git で管理する前提です。取得してコミットしておけば、いつ・何を変えたかが履歴に残り、前のスキーマに戻してデプロイすることもできます（レコードを含む `backups/` は `.gitignore` で除外しています）。
+
+取得するたびに `fetchedAt`（取得した時刻）と `revision`（kintone 側の更新番号）が変わるため、設定が同じでも `git diff` にこの数行は出ます。
 
 ### 7. 環境間のスキーマ差分を検出
 

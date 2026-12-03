@@ -1,5 +1,6 @@
 node_modules
 dist/
 .env
-.kintone/
+# .kintone/ のスキーマ・同期ファイルは Git で管理する。レコードと添付ファイルを含むバックアップは入れない
+.kintone/*/backups/
 .keys/
