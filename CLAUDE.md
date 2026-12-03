@@ -63,7 +63,7 @@ npm run typecheck
 - `src/types/kintone.d.ts` - Kintone API type definitions
 - `scripts/` - Build and management scripts (TypeScript, run via tsx)
 - `dist/<app-name>/` - Build output (git-ignored)
-- `.kintone/<app-name>/` - Synced existing files and schema (git-ignored)
+- `.kintone/<app-name>/` - Synced existing files and schema (committed to git; `backups/` is git-ignored)
 
 ### Configuration Files
 
