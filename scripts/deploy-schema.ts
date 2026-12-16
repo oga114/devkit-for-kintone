@@ -3,6 +3,7 @@ import { existsSync, readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { apps, getKintoneConfig, getAppId } from '../kintone.config.js';
+import { SYSTEM_FIELDS, IMMUTABLE_FIELD_TYPES, findUpdatedFields, findUpdatedViews, isLayoutChanged, withoutViewId } from './schema-compare.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -42,25 +43,6 @@ interface DeployPlan {
   viewsToDelete: string[];
   layoutChanged: boolean;
 }
-
-// システムフィールド（変更不可）
-const SYSTEM_FIELDS = new Set([
-  'レコード番号', 'RECORD_NUMBER',
-  '作成者', 'CREATOR',
-  '更新者', 'MODIFIER',
-  '作成日時', 'CREATED_TIME',
-  '更新日時', 'UPDATED_TIME',
-  'カテゴリー', 'CATEGORY',
-  'ステータス', 'STATUS',
-  '作業者', 'STATUS_ASSIGNEE',
-  '$id', '$revision'
-]);
-
-// 変更不可のフィールド型
-const IMMUTABLE_FIELD_TYPES = new Set([
-  'RECORD_NUMBER', 'CREATOR', 'MODIFIER', 'CREATED_TIME', 'UPDATED_TIME',
-  'CATEGORY', 'STATUS', 'STATUS_ASSIGNEE'
-]);
 
 const RECORDS_PER_REQUEST = 500;
 
@@ -178,14 +160,6 @@ function loadSchema(appName: string, env: string): AppSchema | null {
 }
 
 /**
- * ビューの id はアプリごとに振られるので、比較と更新のときは外す
- */
-function withoutViewId(view: Record<string, any>): Record<string, any> {
-  const { id: _, ...rest } = view;
-  return rest;
-}
-
-/**
  * デプロイ計画を作成
  */
 function createDeployPlan(sourceSchema: AppSchema, targetSchema: AppSchema): DeployPlan {
@@ -207,27 +181,15 @@ function createDeployPlan(sourceSchema: AppSchema, targetSchema: AppSchema): Dep
     .filter(f => !IMMUTABLE_FIELD_TYPES.has(targetSchema.fields[f]?.type));
 
   // 共通フィールドで設定が変わったもの
-  const fieldsToUpdate = [...sourceFields]
-    .filter(f => targetFields.has(f))
-    .filter(f => !SYSTEM_FIELDS.has(f))
-    .filter(f => !IMMUTABLE_FIELD_TYPES.has(sourceSchema.fields[f]?.type))
-    .filter(f => {
-      const source = sourceSchema.fields[f];
-      const target = targetSchema.fields[f];
-      // 型が同じで、ラベルや設定が異なる場合
-      if (source.type !== target.type) return false; // 型変更は不可
-      return JSON.stringify(source) !== JSON.stringify(target);
-    });
+  const fieldsToUpdate = findUpdatedFields(sourceSchema.fields, targetSchema.fields);
 
   // ビューの差分
   const viewsToAdd = [...sourceViews].filter(v => !targetViews.has(v));
   const viewsToDelete = [...targetViews].filter(v => !sourceViews.has(v));
-  const viewsToUpdate = [...sourceViews]
-    .filter(v => targetViews.has(v))
-    .filter(v => JSON.stringify(withoutViewId(sourceSchema.views[v])) !== JSON.stringify(withoutViewId(targetSchema.views[v])));
+  const viewsToUpdate = findUpdatedViews(sourceSchema.views, targetSchema.views);
 
   // レイアウトの差分
-  const layoutChanged = JSON.stringify(sourceSchema.layout) !== JSON.stringify(targetSchema.layout);
+  const layoutChanged = isLayoutChanged(sourceSchema.layout, targetSchema.layout);
 
   return {
     fieldsToAdd,
@@ -543,7 +505,9 @@ async function main(): Promise<void> {
 
   if (dryRun && hasAnyChanges) {
     console.log(`\n💡 上記の変更を実行するには、以下のコマンドを実行してください:`);
-    console.log(`   npm run schema:deploy -- --from ${sourceEnv} --to ${targetEnv} --execute`);
+    // アプリを絞って確認したときは、同じアプリだけを対象にするコマンドを案内する
+    const appArgs = targetApps ? `${targetApps.join(',')} ` : '';
+    console.log(`   npm run schema:deploy -- ${appArgs}--from ${sourceEnv} --to ${targetEnv} --execute`);
   }
 }
 

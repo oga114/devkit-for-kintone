@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { getTargetApps } from './utils.js';
+import { changedKeys, findUpdatedFields, findUpdatedViews, isLayoutChanged, withoutViewId } from './schema-compare.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -21,8 +22,11 @@ interface DiffResult {
   addedFields: string[];
   removedFields: string[];
   changedFields: { code: string; from: string; to: string }[];
+  updatedFields: string[];
   addedViews: string[];
   removedViews: string[];
+  updatedViews: string[];
+  layoutChanged: boolean;
   hasChanges: boolean;
 }
 
@@ -48,21 +52,30 @@ function compareSchemas(schema1: AppSchema, schema2: AppSchema): DiffResult {
     }
   });
 
+  const updatedFields = findUpdatedFields(schema1.fields, schema2.fields);
+
   const views1 = new Set(Object.keys(schema1.views));
   const views2 = new Set(Object.keys(schema2.views));
 
   const addedViews = [...views1].filter(v => !views2.has(v));
   const removedViews = [...views2].filter(v => !views1.has(v));
 
+  const updatedViews = findUpdatedViews(schema1.views, schema2.views);
+  const layoutChanged = isLayoutChanged(schema1.layout, schema2.layout);
+
   const hasChanges = addedFields.length > 0 || removedFields.length > 0 ||
-                     changedFields.length > 0 || addedViews.length > 0 || removedViews.length > 0;
+                     changedFields.length > 0 || updatedFields.length > 0 ||
+                     addedViews.length > 0 || removedViews.length > 0 || updatedViews.length > 0 || layoutChanged;
 
   return {
     addedFields,
     removedFields,
     changedFields,
+    updatedFields,
     addedViews,
     removedViews,
+    updatedViews,
+    layoutChanged,
     hasChanges
   };
 }
@@ -110,6 +123,15 @@ function displayDiff(appName: string, env1: string, env2: string, schema1: AppSc
     console.log();
   }
 
+  if (diff.updatedFields.length > 0) {
+    console.log(`🔄 設定が異なるフィールド (${diff.updatedFields.length}件):`);
+    diff.updatedFields.forEach(f => {
+      const field = schema1.fields[f];
+      console.log(`   ~ ${f} [${field.type}] "${field.label || ''}" (${changedKeys(field, schema2.fields[f]).join(', ')})`);
+    });
+    console.log();
+  }
+
   // ビューの差分
   if (diff.addedViews.length > 0) {
     console.log(`➕ ${env1}にのみ存在するビュー (${diff.addedViews.length}件):`);
@@ -129,9 +151,24 @@ function displayDiff(appName: string, env1: string, env2: string, schema1: AppSc
     console.log();
   }
 
+  if (diff.updatedViews.length > 0) {
+    console.log(`🔄 設定が異なるビュー (${diff.updatedViews.length}件):`);
+    diff.updatedViews.forEach(v => {
+      const view = schema1.views[v];
+      console.log(`   ~ ${view.name} [${view.type}] (${changedKeys(withoutViewId(view), withoutViewId(schema2.views[v])).join(', ')})`);
+    });
+    console.log();
+  }
+
+  if (diff.layoutChanged) {
+    console.log('📐 レイアウト: 差分あり\n');
+  }
+
   // サマリー
   const totalChanges = diff.addedFields.length + diff.removedFields.length +
-                       diff.changedFields.length + diff.addedViews.length + diff.removedViews.length;
+                       diff.changedFields.length + diff.updatedFields.length +
+                       diff.addedViews.length + diff.removedViews.length + diff.updatedViews.length +
+                       (diff.layoutChanged ? 1 : 0);
   console.log(`📝 合計: ${totalChanges}件の差分\n`);
 }
 
