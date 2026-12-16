@@ -205,6 +205,11 @@ npm run remove
 
 ### 6. スキーマ（設計情報）の取得
 
+> 設定を Git で管理し、本番に反映して、前の設定に戻すまでの手順は、動画と記事で紹介しています。
+>
+> - 動画（約10分）: [kintoneの設定をGitHubで管理する](https://youtu.be/DgB5gdP5QyY)
+> - 記事: [Zenn](https://zenn.dev/sawaraa/articles/kintone-settings-github) ／ [Qiita](https://qiita.com/sawara123/items/69e4fe3cdfae2c60856f)
+
 kintoneアプリのフィールド、ビュー、レイアウト情報を取得してJSONファイルに保存します。
 
 ```bash
@@ -234,6 +239,8 @@ KINTONE_ENV=prod npm run schema
 # 差分を検出
 npm run schema:diff
 ```
+
+検出するのは、フィールドとビューの増減・設定の違い、フィールドの型の違い、レイアウトの違いです。設定が違うものは、項目名（`label`）や選択肢（`options`）など、どの設定が違うかも表示します。
 
 ### 8. スキーマを別環境にデプロイ
 
